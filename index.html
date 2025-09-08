@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Weather App Portfolio</title>
+<style>
+* { margin:0; padding:0; box-sizing:border-box; font-family: Arial, sans-serif; transition: all 0.5s ease; }
+body { background: linear-gradient(135deg,#74ebd5,#ACB6E5); min-height:100vh; display:flex; justify-content:center; align-items:center; transition: background 1s ease; overflow:hidden; color:#333; }
+body.dark { background:#1e1e1e; color:#f1f1f1; }
+
+.weather-container { background: rgba(255,255,255,0.9); padding: 25px; border-radius:15px; box-shadow:0 10px 25px rgba(0,0,0,0.15); width:90%; max-width:500px; text-align:center; transition: all 0.5s ease; position:relative; z-index:2; }
+body.dark .weather-container { background: rgba(50,50,50,0.9); box-shadow:0 10px 25px rgba(0,0,0,0.5); }
+
+h1 { margin-bottom:15px; }
+input[type="text"] { padding:10px; width:55%; border-radius:8px; border:2px solid #ddd; font-size:16px; transition: all 0.3s ease; }
+body.dark input[type="text"] { border:2px solid #888; background:#333; color:#f1f1f1; }
+input[type="text"]:focus { border-color:#6c5ce7; box-shadow:0 0 5px rgba(108,92,231,0.5); outline:none; }
+
+button { padding:10px 15px; border:none; background:#6c5ce7; color:#fff; font-size:16px; border-radius:8px; cursor:pointer; transition: all 0.3s ease; margin:5px 2px; }
+button:hover { transform: scale(1.05); background:#4834d4; }
+.weather-info { margin-top:20px; opacity:0; transition: opacity 0.8s ease; }
+.weather-info.show { opacity:1; }
+.weather-info img { width:60px; }
+.forecast { display:flex; justify-content:space-between; flex-wrap:wrap; margin-top:15px; }
+.forecast-day { background: rgba(0,0,0,0.05); padding:10px; margin:5px; border-radius:8px; flex:1; text-align:center; opacity:0; transform: translateY(20px); transition: all 0.5s ease; }
+body.dark .forecast-day { background: rgba(255,255,255,0.05); }
+.forecast-day.show { opacity:1; transform: translateY(0); }
+.forecast-day img { width:50px; }
+.history { margin-top:15px; display:flex; flex-wrap:wrap; justify-content:center; }
+.toggle { margin-top:10px; padding:5px 10px; font-size:14px; border-radius:8px; border:none; cursor:pointer; transition:all 0.3s ease; }
+.toggle.unit { background:#fdcb6e; }
+.toggle.unit:hover { background:#e17055; color:#fff; }
+.toggle.darkmode { background:#2d3436; color:#fff; }
+.toggle.darkmode:hover { background:#636e72; }
+
+.rain, .snow, .sun { position:absolute; top:0; left:0; width:100%; height:100%; pointer-events:none; z-index:1; }
+.raindrop { position:absolute; width:2px; height:15px; background:rgba(174,194,224,0.5); animation: fall linear infinite; }
+@keyframes fall { 0% {transform: translateY(-20px);} 100% {transform: translateY(100vh);} }
+.snowflake { position:absolute; width:6px; height:6px; background:white; border-radius:50%; opacity:0.8; animation: snowFall linear infinite; }
+@keyframes snowFall { 0% {transform: translateY(-20px);} 100% {transform: translateY(100vh);} }
+.sunshine { position:absolute; width:2px; height:2px; background:yellow; border-radius:50%; animation: sparkle 2s infinite; }
+@keyframes sparkle { 0%,100% {opacity:0;} 50% {opacity:1;} }
+
+/* Temperature gauge */
+.temp-gauge { width:100%; height:20px; background:#ddd; border-radius:10px; margin:15px 0; overflow:hidden; }
+body.dark .temp-gauge { background:#444; }
+.temp-bar { height:100%; width:0; border-radius:10px; transition: width 1s ease, background 1s ease; }
+
+@media(max-width:480px){ input[type="text"]{ width:50%; font-size:14px; } button{ font-size:14px; padding:8px 12px; } .forecast-day{ flex:48%; margin:4px; } }
+</style>
+</head>
+<body>
+
+<div class="weather-container">
+    <h1>Weather App</h1>
+    <input type="text" id="city-input" placeholder="Enter city name">
+    <button class="toggle unit" id="unit-toggle">Show °F</button>
+    <button class="toggle darkmode" id="dark-toggle">Dark Mode</button>
+    <div class="history" id="history"></div>
+    <div class="weather-info" id="weather-info"></div>
+    <div class="temp-gauge"><div class="temp-bar" id="temp-bar"></div></div>
+    <div class="forecast" id="forecast"></div>
+</div>
+
+<div class="rain" id="rain"></div>
+<div class="snow" id="snow"></div>
+<div class="sun" id="sun"></div>
+
+<script>
+const apiKey="YOUR_API_KEY";
+const cityInput=document.getElementById('city-input');
+const weatherInfo=document.getElementById('weather-info');
+const forecastDiv=document.getElementById('forecast');
+const historyDiv=document.getElementById('history');
+const unitToggle=document.getElementById('unit-toggle');
+const darkToggle=document.getElementById('dark-toggle');
+const rainDiv=document.getElementById('rain');
+const snowDiv=document.getElementById('snow');
+const sunDiv=document.getElementById('sun');
+const tempBar=document.getElementById('temp-bar');
+
+let unit='metric';
+let searchHistory=JSON.parse(localStorage.getItem('weatherHistory')) || [];
+
+// Dark mode toggle
+darkToggle.addEventListener('click',()=>{document.body.classList.toggle('dark');});
+
+// Render history
+function renderHistory(){ historyDiv.innerHTML=""; searchHistory.forEach(city=>{ const btn=document.createElement('button'); btn.textContent=city; btn.addEventListener('click',()=>fetchWeather(city)); historyDiv.appendChild(btn); }); }
+
+// Add to history
+function addToHistory(city){ city=city.trim(); if(!searchHistory.includes(city)){ searchHistory.unshift(city); if(searchHistory.length>5) searchHistory.pop(); localStorage.setItem('weatherHistory',JSON.stringify(searchHistory)); renderHistory(); } }
+
+// Unit toggle
+unitToggle.addEventListener('click',()=>{ unit=(unit==='metric')?'imperial':'metric'; unitToggle.textContent=(unit==='metric')?'Show °F':'Show °C'; const city=weatherInfo.getAttribute('data-city'); if(city) fetchWeather(city); });
+
+// Event listeners
+cityInput.addEventListener('keypress',e=>{if(e.key==='Enter') fetchWeather(cityInput.value);});
+
+// Weather effects
+function generateRain(){ rainDiv.innerHTML=""; for(let i=0;i<50;i++){ let d=document.createElement('div'); d.className='raindrop'; d.style.left=Math.random()*100+'%'; d.style.animationDuration=(0.5+Math.random()*0.5)+'s'; rainDiv.appendChild(d); }}
+function generateSnow(){ snowDiv.innerHTML=""; for(let i=0;i<50;i++){ let f=document.createElement('div'); f.className='snowflake'; f.style.left=Math.random()*100+'%'; f.style.animationDuration=(3+Math.random()*2)+'s'; snowDiv.appendChild(f); }}
+function generateSun(){ sunDiv.innerHTML=""; for(let i=0;i<30;i++){ let s=document.createElement('div'); s.className='sunshine'; s.style.left=Math.random()*100+'%'; s.style.top=Math.random()*100+'%'; sunDiv.appendChild(s); }}
+function clearEffects(){ rainDiv.innerHTML=""; snowDiv.innerHTML=""; sunDiv.innerHTML=""; }
+
+// Update temp bar with color
+function updateTempBar(tempValue){
+    let minTemp=(unit==='metric')?-10:14, maxTemp=(unit==='metric')?40:110;
+    let percent=((tempValue-minTemp)/(maxTemp-minTemp))*100;
+    percent=Math.min(Math.max(percent,0),100);
+    tempBar.style.width=percent+'%';
+
+    // Color based on temperature
+    let color;
+    if(tempValue <= (unit==='metric'?0:32)) color='#3498db'; // cold = blue
+    else if(tempValue <= (unit==='metric'?20:68)) color='#8e44ad'; // moderate = purple
+    else color='#e74c3c'; // hot = red
+    tempBar.style.background=color;
+}
+
+// Fetch weather
+async function fetchWeather(city){
+    weatherInfo.classList.remove('show');
+    weatherInfo.innerHTML='Loading...';
+    forecastDiv.innerHTML='';
+    tempBar.style.width='0';
+    try{
+        const res=await fetch(`https://api.openweathermap.org/data/2.5/weather?q=${city}&units=${unit}&appid=${apiKey}`);
+        const data=await res.json();
+        if(data.cod!==200){ weatherInfo.innerHTML='<p style="color:red;">City not found!</p>'; clearEffects(); tempBar.style.width='0'; return; }
+
+        addToHistory(data.name);
+        weatherInfo.setAttribute('data-city',data.name);
+
+        const icon=`http://openweathermap.org/img/wn/${data.weather[0].icon}@2x.png`;
+        const tempUnit=(unit==='metric')?'°C':'°F';
+        const tempValue=data.main.temp;
+        weatherInfo.innerHTML=`<p><strong>${data.name}, ${data.sys.country}</strong></p>
+            <img src="${icon}" alt="icon">
+            <p><strong>${tempValue}${tempUnit}</strong> - ${data.weather[0].description}</p>
+            <p>Humidity: ${data.main.humidity}% | Wind: ${data.wind.speed} ${unit==='metric'?'m/s':'mph'}</p>`;
+        weatherInfo.classList.add('show');
+
+        updateTempBar(tempValue);
+
+        setBackground(data.weather[0].main);
+        clearEffects();
+        switch(data.weather[0].main.toLowerCase()){
+            case 'rain': generateRain(); break;
+            case 'snow': generateSnow(); break;
+            case 'clear': generateSun(); break;
+        }
+
+        // Forecast
+        const resForecast=await fetch(`https://api.openweathermap.org/data/2.5/forecast?q=${city}&units=${unit}&appid=${apiKey}`);
+        const forecastData=await resForecast.json();
+        const daily=forecastData.list.filter(item=>item.dt_txt.includes("12:00:00"));
+        daily.slice(0,5).forEach((day,index)=>{
+            const date=new Date(day.dt_txt);
+            const icon=`http://openweathermap.org/img/wn/${day.weather[0].icon}@2x.png`;
+            const dayDiv=document.createElement('div');
+            dayDiv.className='forecast-day';
+            dayDiv.innerHTML=`<p>${date.toLocaleDateString('en-US',{weekday:'short'})}</p>
+                               <img src="${icon}" alt="icon">
+                               <p>${day.main.temp}${tempUnit}</p>
+                               <p>${day.weather[0].main}</p>`;
+            forecastDiv.appendChild(dayDiv);
+            setTimeout(()=>dayDiv.classList.add('show'),100*index);
+        });
+
+    }catch(e){ weatherInfo.innerHTML='<p style="color:red;">Error fetching data.</p>'; clearEffects(); tempBar.style.width='0'; }
+}
+
+// Background
+function setBackground(weather){
+    let bg;
+    switch(weather.toLowerCase()){
+        case 'clear': bg="linear-gradient(135deg,#f6d365,#fda085)"; break;
+        case 'clouds': bg="linear-gradient(135deg,#d7d2cc,#304352)"; break;
+        case 'rain': bg="linear-gradient(135deg,#4e54c8,#8f94fb)"; break;
+        case 'snow': bg="linear-gradient(135deg,#83a4d4,#b6fbff)"; break;
+        case 'thunderstorm': bg="linear-gradient(135deg,#141E30,#243B55)"; break;
+        default: bg="linear-gradient(135deg,#74ebd5,#ACB6E5)";
+    }
+    document.body.style.background=bg;
+}
+
+// Init
+window.addEventListener('load',()=>{
+    renderHistory();
+    if(navigator.geolocation){
+        navigator.geolocation.getCurrentPosition(async pos=>{
+            const lat=pos.coords.latitude;
+            const lon=pos.coords.longitude;
+            try{
+                const res=await fetch(`https://api.openweathermap.org/data/2.5/weather?lat=${lat}&lon=${lon}&units=${unit}&appid=${apiKey}`);
+                const data=await res.json();
+                fetchWeather(data.name);
+            }catch(e){ console.log("Error fetching location weather"); }
+        });
+    }
+});
+</script>
+</body>
+</html>
